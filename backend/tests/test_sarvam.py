@@ -168,6 +168,15 @@ def test_real_pipeline_stt_error_is_502(fake, real):
     assert (r.status_code, r.json()) == (502, {"detail": "sttFailed"})
 
 
+@pytest.mark.parametrize("failure", [{"stt": 503}, {"llm": 503}, {"llm": "timeout"}, {"transcript": "हाँ"},
+                                     {"llm_text": "{}"}])
+def test_real_pipeline_without_a_draft_leaves_no_clip(fake, real, failure):
+    before = set(config.AUDIO.iterdir())
+    fake(**failure)
+    real.post("/api/visits", files=clip())
+    assert set(config.AUDIO.iterdir()) == before
+
+
 @pytest.mark.parametrize("stt_mode, llm_mode, detail", [("timeout", 200, "sttFailed"), (200, "timeout", "extractFailed")])
 def test_real_pipeline_timeout_is_502(fake, monkeypatch, stt_mode, llm_mode, detail):
     monkeypatch.setattr(visits_router, "MOCK", False)
