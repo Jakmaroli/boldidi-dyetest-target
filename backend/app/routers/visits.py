@@ -64,7 +64,6 @@ async def create_visit(request: Request, file: UploadFile = File(...), recorded_
     vid = uuid.uuid4().hex[:12]
     ext = Path(file.filename or "").suffix.lower()
     ext = ext if ext in AUDIO_EXT else ".webm"
-    (AUDIO / f"{vid}{ext}").write_bytes(audio)
     s = L(lang)["say"]
     if MOCK:
         smp = mock_next(user["session"] if user["demo"] else user["id"], lang)
@@ -73,22 +72,26 @@ async def create_visit(request: Request, file: UploadFile = File(...), recorded_
     else:
         transcript = await stt(audio, file.filename or "clip.webm", file.content_type or "audio/webm", lang)
         if len(transcript.split()) < 3:
-            try: (AUDIO / f"{vid}{ext}").unlink(missing_ok=True)
-            except Exception: pass
             return JSONResponse({"id": vid, "unclear": True, "transcript": transcript,
                                  "say": s["unclear"], "audio_b64": await tts(s["unclear"], lang)})
         rec = normalise(await extract(transcript))
         if not any(v for v in rec.values()):
-            try: (AUDIO / f"{vid}{ext}").unlink(missing_ok=True)
-            except Exception: pass
             return JSONResponse({"id": vid, "unclear": True, "transcript": transcript,
                                  "say": s["nothing"], "audio_b64": await tts(s["nothing"], lang)})
     now = time.time()
     if recorded_at and not (now - 30 * 86400 <= recorded_at <= now + 600):
         recorded_at = now
-    visits.save(vid, user_id=user["id"], recorded_at=recorded_at or now, status="draft",
-         transcript=transcript, record=json.dumps(rec, ensure_ascii=False),
-         audio_file=f"{vid}{ext}", session_token=user.get("session"))
+    # Store the clip only once there is a draft to own it: confirm and discard are what delete it, so a
+    # request that fails before this point (speech-to-text or extraction down) must leave nothing on disk.
+    clip_path = AUDIO / f"{vid}{ext}"
+    try:
+        clip_path.write_bytes(audio)
+        visits.save(vid, user_id=user["id"], recorded_at=recorded_at or now, status="draft",
+             transcript=transcript, record=json.dumps(rec, ensure_ascii=False),
+             audio_file=clip_path.name, session_token=user.get("session"))
+    except BaseException:
+        clip_path.unlink(missing_ok=True)
+        raise
     return await respond(vid, transcript, rec, lang)
 
 @router.post("/api/visits/{vid}/field")

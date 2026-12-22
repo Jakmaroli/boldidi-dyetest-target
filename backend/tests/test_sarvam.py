@@ -168,6 +168,27 @@ def test_real_pipeline_stt_error_is_502(fake, real):
     assert (r.status_code, r.json()) == (502, {"detail": "sttFailed"})
 
 
+@pytest.mark.parametrize("failure", [{"stt": 503}, {"stt": "timeout"}, {"llm": 500}, {"transcript": "हाँ"},
+                                     {"llm_text": "{}"}])
+def test_real_pipeline_without_a_draft_keeps_no_clip(fake, real, monkeypatch, tmp_path, failure):
+    monkeypatch.setattr(visits_router, "AUDIO", tmp_path)
+    fake(**failure)
+    real.post("/api/visits", files=clip())
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_real_pipeline_draft_that_cannot_be_saved_keeps_no_clip(fake, real, monkeypatch, tmp_path):
+    def broken_save(*args, **kwargs):
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(visits_router, "AUDIO", tmp_path)
+    monkeypatch.setattr(visits_router.visits, "save", broken_save)
+    fake()
+    with pytest.raises(RuntimeError):
+        real.post("/api/visits", files=clip())
+    assert list(tmp_path.iterdir()) == []
+
+
 @pytest.mark.parametrize("stt_mode, llm_mode, detail", [("timeout", 200, "sttFailed"), (200, "timeout", "extractFailed")])
 def test_real_pipeline_timeout_is_502(fake, monkeypatch, stt_mode, llm_mode, detail):
     monkeypatch.setattr(visits_router, "MOCK", False)
