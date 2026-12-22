@@ -64,7 +64,6 @@ async def create_visit(request: Request, file: UploadFile = File(...), recorded_
     vid = uuid.uuid4().hex[:12]
     ext = Path(file.filename or "").suffix.lower()
     ext = ext if ext in AUDIO_EXT else ".webm"
-    (AUDIO / f"{vid}{ext}").write_bytes(audio)
     s = L(lang)["say"]
     if MOCK:
         smp = mock_next(user["session"] if user["demo"] else user["id"], lang)
@@ -73,19 +72,17 @@ async def create_visit(request: Request, file: UploadFile = File(...), recorded_
     else:
         transcript = await stt(audio, file.filename or "clip.webm", file.content_type or "audio/webm", lang)
         if len(transcript.split()) < 3:
-            try: (AUDIO / f"{vid}{ext}").unlink(missing_ok=True)
-            except Exception: pass
             return JSONResponse({"id": vid, "unclear": True, "transcript": transcript,
                                  "say": s["unclear"], "audio_b64": await tts(s["unclear"], lang)})
         rec = normalise(await extract(transcript))
         if not any(v for v in rec.values()):
-            try: (AUDIO / f"{vid}{ext}").unlink(missing_ok=True)
-            except Exception: pass
             return JSONResponse({"id": vid, "unclear": True, "transcript": transcript,
                                  "say": s["nothing"], "audio_b64": await tts(s["nothing"], lang)})
     now = time.time()
     if recorded_at and not (now - 30 * 86400 <= recorded_at <= now + 600):
         recorded_at = now
+    # written only once a draft exists to own it: a failed or unclear recording must leave no clip behind
+    (AUDIO / f"{vid}{ext}").write_bytes(audio)
     visits.save(vid, user_id=user["id"], recorded_at=recorded_at or now, status="draft",
          transcript=transcript, record=json.dumps(rec, ensure_ascii=False),
          audio_file=f"{vid}{ext}", session_token=user.get("session"))
