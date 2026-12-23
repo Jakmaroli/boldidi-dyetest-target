@@ -26,7 +26,7 @@ async def stt(audio: bytes, filename: str, content_type: str, lang: str) -> str:
         print(f"Speech-to-text failed: {type(e).__name__}", flush=True)
         raise HTTPException(502, "sttFailed")
     if r.status_code != 200:
-        print(f"Speech-to-text failed: {r.status_code} {r.text[:300]}", flush=True)
+        print(f"Speech-to-text failed: {r.status_code}", flush=True)  # never the reply: it can repeat what she said
         raise HTTPException(502, "sttFailed")
     return (r.json().get("transcript") or "").strip()
 
@@ -47,7 +47,7 @@ async def extract(transcript: str) -> dict:
         print(f"Extraction failed: {type(e).__name__}", flush=True)
         raise HTTPException(502, "extractFailed")
     if r.status_code != 200:
-        print(f"Extraction failed: {r.status_code} {r.text[:300]}", flush=True)
+        print(f"Extraction failed: {r.status_code}", flush=True)  # never the reply: it can repeat the transcript
         raise HTTPException(502, "extractFailed")
     text = r.json()["choices"][0]["message"].get("content") or ""
     m = re.search(r"\{.*\}", text, re.S)  # tolerate ```json fences or stray words

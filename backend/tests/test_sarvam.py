@@ -119,6 +119,20 @@ def test_extract_timeout_or_no_connection_is_502_extractFailed(fake, mode):
     assert (e.value.status_code, e.value.detail) == (502, "extractFailed")
 
 
+# ---- logs ------------------------------------------------------------------------------------
+@pytest.mark.parametrize("service", ["stt", "llm"])
+def test_error_reply_that_echoes_the_input_is_not_logged(fake, capsys, service):
+    said = "सुनीता की बेटी प्रिया 18 महीने"
+    f = fake()
+    f.handler = lambda request: httpx.Response(422, json={"error": {"message": "invalid input", "input": said}})
+    call = sarvam.stt(b"abc", "clip.webm", "audio/webm", "hi") if service == "stt" else sarvam.extract(said)
+    with pytest.raises(HTTPException):
+        run(call)
+    out, err = capsys.readouterr()
+    assert "failed: 422" in out
+    assert "invalid input" not in out + err and "सुनीता" not in out + err and "\\u0938" not in out + err
+
+
 # ---- tts -------------------------------------------------------------------------------------
 def test_tts_in_demo_mode_makes_no_call(fake):
     f = fake()
