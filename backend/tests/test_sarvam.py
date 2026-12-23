@@ -119,6 +119,21 @@ def test_extract_timeout_or_no_connection_is_502_extractFailed(fake, mode):
     assert (e.value.status_code, e.value.detail) == (502, "extractFailed")
 
 
+# ---- logs ------------------------------------------------------------------------------------
+@pytest.mark.parametrize("service", ["stt", "llm"])
+def test_error_reply_that_echoes_the_input_is_not_logged(monkeypatch, capsys, service):
+    said = "Sunita ki beti Priya 18 mahine"
+    reply = {"error": {"message": "invalid input", "input": said}}
+    client = lambda **args: httpx.AsyncClient(  # noqa: E731
+        transport=httpx.MockTransport(lambda request: httpx.Response(422, json=reply)), **args)
+    monkeypatch.setattr(sarvam, "httpx", SimpleNamespace(AsyncClient=client, HTTPError=httpx.HTTPError))
+    call = sarvam.stt(b"abc", "clip.webm", "audio/webm", "hi") if service == "stt" else sarvam.extract(said)
+    with pytest.raises(HTTPException):
+        run(call)
+    out, err = capsys.readouterr()
+    assert "422" in out and said not in out + err
+
+
 # ---- tts -------------------------------------------------------------------------------------
 def test_tts_in_demo_mode_makes_no_call(fake):
     f = fake()
